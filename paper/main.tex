@@ -1,0 +1,714 @@
+\documentclass[12pt,letterpaper]{article}
+\usepackage[margin=1in,headheight=14pt]{geometry}
+\usepackage{amsmath,amsthm,amssymb,booktabs,graphicx,xcolor}
+\usepackage{hyperref}
+\definecolor{ink}{RGB}{0,88,94}
+\hypersetup{pdfauthor={Ronak Patel (Avon Labs)}, pdftitle={Delayed Gossip from Scratch on Sparse Dynamic Graphs},colorlinks=true,linkcolor=ink,citecolor=ink,urlcolor=ink}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{prop}{Proposition}
+\newcommand{\E}{\mathbb E}
+\newcommand{\R}{\mathbb R}
+\newcommand{\norm}[1]{\left\lVert #1\right\rVert}
+\newcommand{\clip}{\operatorname{clip}}
+\newcommand{\one}{\mathbf 1}
+\newcommand{\topline}[1]{\noindent{\color{ink}\small\bfseries #1}\par\smallskip}
+\newcommand{\page}{\clearpage}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{3pt}
+\setlength{\abovedisplayskip}{7pt}
+\setlength{\belowdisplayskip}{7pt}
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+\begin{document}
+\thispagestyle{plain}
+\topline{DECENTRALIZED OPTIMIZATION}
+\vspace{9pt}
+{\noindent\LARGE\bfseries Delayed Gossip from Scratch\\[4pt] on Sparse Dynamic Graphs\par}
+\vspace{13pt}
+\noindent\textbf{Ronak Patel}\\
+Avon Labs\\
+\href{mailto:ronak@avonlabs.com}{ronak@avonlabs.com}
+\vspace{12pt}
+
+\topline{ABSTRACT}
+\noindent
+When a worker continues training while its neighbors exchange a snapshot, the
+arriving correction mixes only the updates already present in that snapshot.
+We exploit this distinction to bound the mean squared gradient of the network
+average for smooth non-convex losses. With a nominal period $K$, up to $\tau$
+extra local ticks and a per-exchange spectral gap $p$, the drift constant is
+$(K+\tau)/p+\tau$. Independent gradient noise accumulates with a smaller
+square-root factor. A weighted four-cycle attains the squared drift dependence
+even at the network mean. We solve the integer communication problem for this
+guarantee and compute two exact training optima by polynomial feasibility.
+Quadratic stability depends on the bottom of the mixing spectrum. Consequently
+the gap alone cannot specify a divergence boundary. Experiments with regularized
+logistic loss and a neural network distinguish a sufficient speedup threshold
+from a measured crossover.
+
+\section{Which quantities are identifiable?}
+An optimizer deployed on a sparse network has to decide when to send a model,
+how far to advance while a message is in flight, and which gradients to trust
+when participation is intermittent. Each decision changes the recurrence. For
+example, replacing a current state with an old average discards local work.
+Adding a balanced correction to the current state preserves that work exactly.
+
+We study the latter protocol with one outstanding exchange. The analysis gives
+three different kinds of answers. First, a uniform guarantee covers arbitrary
+exogenous graph changes, random activation and non-convex losses. Second, an
+exact spectral calculation and a lower bound explain different failure modes
+of this specific update. Third, cost minimization requires a target, a time
+model and information about the objective. We give an exact finite search
+with all three specified.
+
+The empirical distinction matters. In our four-worker logistic experiment the
+network penalty initially increases, then falls. A short run already within a
+factor of two of centralized SGD can therefore leave that range later. A
+single observed crossing is insufficient evidence of sustained speedup.
+
+\page
+\section{A precise delayed and asynchronous model}
+Worker $i$ stores a row $x_{i,t}$ of $X_t\in\R^{N\times m}$. Let
+$J=\one\one^\top/N$, $P=I-J$, $\bar x_t=N^{-1}\one^\top X_t$, and
+$\norm{U}_r=\norm{U}_F/\sqrt N$. Set $f=N^{-1}\sum_i f_i$ and assume
+\begin{align}
+ \norm{\nabla f_i(u)-\nabla f_i(v)}&\le L\norm{u-v},\qquad f\ge f_*,\nonumber\\
+ N^{-1}\sum_i\norm{\nabla f_i(u)-\nabla f(u)}^2&\le\zeta^2
+ \quad\text{for all }u. \label{eq:het}
+\end{align}
+Here $L>0$. All workers copy one random initialization $x_0$ with
+$\E f(x_0)-f_*\le\Delta<\infty$. No convexity is assumed.
+
+\paragraph{Exchange rule.}
+Block $b$ begins at $s_b$ with $s_0=0$. For $K\ge1$ and integer
+$0\le d_b\le\tau$, write $q_b=s_b+K-1$, $s_{b+1}=s_b+K+d_b$.
+The workers send $X_{q_b}$ before computing tick $q_b$. Every tick uses
+\begin{equation}
+ X_{t+1}=X_t-\eta G_t+
+ \mathbf 1_{\{t=s_{b+1}-1\}}(W_b-I)X_{q_b},\quad s_b\le t<s_{b+1}.
+ \label{eq:update}
+\end{equation}
+The last term is evaluated only on delivery. There are $K$ nominal local ticks
+and $d_b$ extra ticks while waiting. A zero-delay exchange uses the pre-gradient
+state at its delivery tick. Thus $K=1,d_b=0$ gives $WX_t-\eta G_t$.
+Rows can compute independently, but a block ends with a balanced commit.
+
+Each $W_b$ is symmetric, nonnegative, doubly stochastic and positive
+semidefinite, with $\lambda_2(W_b)\le1-p$, $0<p\le1$. Hence
+$\norm{W_bP}_2\le\rho=1-p$. Conditioning on an exogenous schedule makes all
+matrices and delays fixed. The same initialization and noise bounds hold
+conditionally. For general doubly stochastic matrices a singular-value
+bound on $W_b-J$ suffices for the rate. An algebraic gap alone need not
+contract a negative mode.
+
+\paragraph{Asynchronous computation.}
+Write $G_t=F_t+\Xi_t$ with rows of $F_t$ equal to $\nabla f_i(x_{i,t})$.
+Given the past, the noise rows have zero mean, are pairwise uncorrelated
+and have second moment at most $\sigma^2$. For independent activity
+$A_{it}\sim{\rm Bernoulli}(a_i)$, $a_i>0$, use $G_{it}=A_{it}g_{it}/a_i$
+with a fresh unbiased gradient independent of activation. Expanding the
+square gives variance
+$v_i/a_i+(a_i^{-1}-1)\norm{\nabla f_i(x_{i,t})}^2$, where $v_i$ is the
+conditional oracle variance. A finite uniform bound on this expression is
+required. The model permits missed updates and unequal rates. It excludes
+arbitrarily stale gradient reads and unbalanced message arrivals.
+
+\page
+\section{A joint finite-horizon guarantee}
+Define $H=K+\tau$ and the two accumulation factors
+\[
+ A=H/p+\tau,\qquad B=H/[p(2-p)]+\tau,\qquad
+ M=A\zeta+\sqrt B\,\sigma .
+\]
+\begin{theorem}[Disagreement and stationarity]\label{th:main}
+If $0<\eta<1/(LA)$, then for every integer $T\ge1$,
+\begin{align}
+ \max_{0\le t\le T}(\E\norm{PX_t}_r^2)^{1/2}
+ &\le\frac{\eta M}{1-\eta LA},\label{eq:spread}\\
+ R_T:=\frac1T\sum_{t=0}^{T-1}\E\norm{\nabla f(\bar x_t)}^2
+ &\le\frac{2\Delta}{\eta T}+\frac{L\eta\sigma^2}{N}
+ +\frac{L^2\eta^2 M^2}{(1-\eta LA)^2}.\label{eq:rate}
+\end{align}
+\end{theorem}
+\begin{proof}
+Within a completed block the state becomes
+\[
+ X_{s_{b+1}}=W_b X_{s_b}
+ -\eta W_b\sum_{j=s_b}^{q_b-1}G_j
+ -\eta\sum_{j=q_b}^{s_{b+1}-1}G_j .
+\]
+Unroll this identity up to $t$, including any unfinished local steps.
+Since $PX_0=0$, $PX_t=-\eta\sum_{j<t}C_{tj}PG_j$, with deterministic
+products of mixers restricted to disagreement. In the current partial block
+at most $H-1$ coefficients have norm one. In the completed block with $l$
+later completed blocks, $K-1$ norms are at most $\rho^{l+1}$ and at most
+$\tau+1$ are bounded by $\rho^l$. For $a=1,2$ the sum of norm powers is
+therefore at most
+\[
+ H-1+\frac{(K-1)\rho^a+\tau+1}{1-\rho^a}
+ =\frac H{1-\rho^a}+\tau .
+\]
+Use $0^0=1$. These two sums give $A$ and $B$, respectively.
+
+Let $D_T$ denote the left side of \eqref{eq:spread}. Subtract the matrix of
+gradients at $\bar x_j$ and use \eqref{eq:het} to obtain
+$(\E\norm{PF_j}_r^2)^{1/2}\le LD_T+\zeta$. The triangle inequality in
+mean square bounds the drift sum by $A(LD_T+\zeta)$. The noise sum has
+second moment at most $B\sigma^2$ since cross terms vanish by conditioning
+on the past of the later increment. Thus $D_T\le\eta(ALD_T+M)$.
+
+Finally $\bar x_{t+1}=\bar x_t-\eta\bar G_t$. Smoothness and conditional
+expectation bound the expected change by
+$-\eta\langle g,u\rangle+L\eta^2(\norm u^2+\sigma^2/N)/2$ with
+$g=\nabla f(\bar x_t)$ and $u=\bar F_t$. Use
+$-2\langle g,u\rangle=\norm{g-u}^2-\norm g^2-\norm u^2$,
+$L\eta\le1$ and $\norm{g-u}^2\le L^2\norm{PX_t}_r^2$ by Jensen.
+Summing, taking expectations and using $f_*$ proves \eqref{eq:rate}.
+\end{proof}
+
+\page
+\section{When does the centralized rate dominate?}
+The average in Theorem~\ref{th:main} is the expected squared gradient at a
+uniformly sampled tick, evaluated at the mean model. Computing that model may
+require a final reduction. This metric gives no guarantee for the last worker
+iterate. We use the simpler certificate
+\begin{equation}
+ R_T\le\frac{2\Delta}{\eta T}+C\eta+D\eta^2,\qquad
+ C=\frac{L\sigma^2}{N},\quad D=4L^2M^2,\quad
+ 0<\eta\le u=\frac1{2LA}.
+ \label{eq:simple}
+\end{equation}
+Indeed $1-\eta LA\ge1/2$. The centralized method averages $N$ fresh,
+uncorrelated gradients at the same point. The last paragraph of the proof
+with $g=u$ there gives precisely the first two terms as its guarantee.
+
+\begin{prop}[Exact crossover of the certificate]\label{th:lin}
+For $s>0$, $\eta=s/\sqrt T$, and $Q_s=2\Delta/s+Cs>0$, the smallest
+integer $T$ satisfying both the cap in \eqref{eq:simple} and a network term
+at most the centralized bound is
+\begin{equation}
+ T_{\rm lin}^{\rm cert}(s)=
+ \max\left\{1,\left\lceil\max\{(s/u)^2,(Ds^2/Q_s)^2\}\right\rceil\right\}.
+ \label{eq:lin}
+\end{equation}
+For $\Delta,\sigma>0$, $s_*=\sqrt{2\Delta/C}$ gives, above this threshold,
+\[
+ R_T\le4\sqrt{2\Delta L\sigma^2/(NT)},\qquad
+ T_{\rm lin}^{\rm cert}(s_*)=
+ \left\lceil\max\left\{\frac{8\Delta LN A^2}{\sigma^2},
+ \frac{8\Delta LN^3}{\sigma^2}
+ (A\zeta/\sigma+\sqrt B)^4\right\}\right\rceil .
+\]
+\end{prop}
+\begin{proof}
+The two conditions are $\sqrt T\ge s/u$ and
+$Ds^2/T\le Q_s/\sqrt T$. Both persist for all larger horizons with the
+retuned step. Solving them yields \eqref{eq:lin}. The minimum of $Q_s$
+occurs at equality of $2\Delta/s$ and $Cs$, by the arithmetic--geometric
+mean inequality. Substitution gives the stated expressions.
+\end{proof}
+
+\paragraph{Scope of linear speedup.}
+This compares upper bounds per logical tick, with the same effective noise
+budget. It permits a factor of two and says nothing about the latency of
+one tick. Even the balancing step depends on $\Delta L/\sigma^2$, which is
+absent from a formula based only on network parameters and relative skew.
+With $\sigma=0$ the stochastic comparison degenerates.
+
+For a direct obstruction, take $f_i(x)=h x^2/2+b_i x$ with $\sum_i b_i=0$.
+Then $\bar F_t=h\bar x_t$ identically, regardless of disagreement.
+For a sharper contrast initialize at zero, use $b_i=-2zs_i$ with the signs
+of Section~\ref{sec:lower}, and append a flat coordinate receiving all
+independent noise of variance $\sigma^2>0$. The two methods then have zero
+score forever. On \eqref{eq:clip} with the same noise, bounds and start,
+centralized SGD still scores zero but $y_1=\eta z$ and
+$m_2=-\eta^2 b z$ for sufficiently small positive steps. Thus $R_T>0$
+for every $T\ge3$, even with $\eta=s/\sqrt T$ for small $s$. No finite
+universal factor-two crossover against actual centralized error follows.
+
+\page
+\section{Exact spectral stability for a quadratic}
+Take $f_i(x)=Lx^2/2+b_i x$ without noise and a fixed mixer. Stability here
+means exponential decay of differences between trajectories from arbitrary
+initial states under the same schedule. For constant delay it is equivalent
+to attraction to a unique block-periodic orbit.
+\begin{theorem}[Spectral boundary]\label{th:spec}
+Let $\ell=\lambda_{\min}(W)$, $a=1-\eta L$, and $d_b=d$. Stability is
+equivalent to
+\begin{equation}
+ \max\{|a|^{K+d},\,|a|^{K-1}|a^{d+1}-1+\ell|\}<1.
+ \label{eq:spec}
+\end{equation}
+For even $d$, the supremum of stable steps is
+$\eta_{\max}=(1+r_d)/L$, where $r_d\in[0,1]$ uniquely solves
+\[
+ r_d^{K-1}(1-\ell+r_d^{d+1})=1 .
+\]
+For odd $d$ the supremum is $2/L$, with an isolated neutral point at
+$1/L$ if $K=1,\ell=0$. For uniform stability over arbitrary
+$d_b\in[0,\tau]$ and symmetric positive semidefinite mixers of smallest
+eigenvalue at least $\ell$ including an extremizer, the supremum is
+$(1+r_0)/L$.
+\end{theorem}
+\begin{proof}
+A difference in an eigenmode of eigenvalue $\lambda$ takes $K-1$ local
+steps to the snapshot. The remaining $d+1$ steps and correction multiply
+that snapshot by $a^{d+1}+\lambda-1$. The maximum absolute multiplier is
+at a spectral endpoint by convexity. Geometric decay is then equivalent to
+\eqref{eq:spec}. An affine block contraction has the unique fixed point
+$\sum_{j\ge0}M_b^j v$ for block map $x\mapsto M_b x+v$.
+The bounded number of interior steps preserves exponential decay.
+
+The consensus mode requires $|a|<1$. For $0<a<1$ both endpoints contract.
+At $a=0$ only $K=1,\ell=0$ is neutral. For $a=-r$, $0<r<1$, odd $d$
+gives a positive $a^{d+1}$ and both endpoints contract. Even $d$ gives
+the displayed strictly increasing left side, starting at most at one and
+ending at least at one. Its largest value over allowed even delays occurs
+at zero delay. A uniform strict bound controls products by submultiplicativity
+even when eigenvectors change. Repeating an extremizer at zero delay proves
+necessity for the class.
+\end{proof}
+
+\paragraph{Equal gap, unequal boundaries.}
+The lazy four-cycle with weights $(1/4,1/2,1/4)$ has spectrum
+$(1,1/2,1/2,0)$. The mixer $(I+J)/2$ has spectrum $(1,1/2,1/2,1/2)$.
+Both have $p=1/2$, yet at $K=1,d=0$ their suprema are $1/L$ and
+$3/(2L)$. Linear terms can excite the bottom mode from common initialization.
+This rules out an exact instance boundary from $L,p,K,\tau$ alone.
+
+\page
+\section{Optimizing communication for a target}
+Take $\Delta>0$ and target $R_T\le\varepsilon$, $\varepsilon>0$. For a fixed
+delay $d=\tau$ charge one unit per compute tick and $c\ge0$ per completed
+exchange. This models an exposed communication cost in addition to the
+overlapped compute ticks. An unfinished exchange at termination is canceled
+without charge. The normalized time is
+\[
+ \mathcal W(T,K)=T+c\left\lfloor T/(K+\tau)\right\rfloor .
+\]
+No global evaluation cost is charged. A fixed final reduction would add the
+same constant to every candidate.
+
+\begin{theorem}[Exact integer optimum for \eqref{eq:simple}]\label{th:budget}
+For each $K$ evaluate $A,B,D,u$ at that period. Set
+\begin{align*}
+ \eta_K&=\min\left\{u,\frac{\varepsilon}
+ {C+\sqrt{C^2+3D\varepsilon}}\right\},\\
+ T_K&=\left\lceil\frac{2\Delta}
+ {\eta_K(\varepsilon-C\eta_K-D\eta_K^2)}\right\rceil,\quad
+ V_K=\mathcal W(T_K,K).
+\end{align*}
+A vanishing denominator in the step fraction denotes infinity. Choose the smallest
+minimizer of $V_K$ over
+\begin{equation}
+ 1\le K\le
+ \left\lfloor\frac{p\varepsilon V_1}{4\Delta L}-(1+p)\tau\right\rfloor .
+ \label{eq:limit}
+\end{equation}
+This returns a globally optimal integer period and constant step among all
+runs certified by \eqref{eq:simple} for the stated cost.
+\end{theorem}
+\begin{proof}
+For fixed $K$, rearrange the target as
+$Tg(\eta)\ge2\Delta$ where $g(\eta)=\eta(\varepsilon-C\eta-D\eta^2)$.
+Its derivative $\varepsilon-2C\eta-3D\eta^2$ starts positive and, unless
+$C=D=0$, decreases to a unique positive zero. Rationalization gives the
+fraction in $\eta_K$. The constrained maximum is positive and yields the
+smallest feasible integer $T$ because rounding up is monotone. Cost
+increases with $T$. Since $g(\eta)\le\varepsilon u$, we have
+$V_K\ge T_K\ge4\Delta LA/\varepsilon$. Requiring this lower bound to
+be at most $V_1$ gives \eqref{eq:limit}. Also $T_K$ is nondecreasing in
+$K$ since the feasible step interval shrinks and $D$ increases weakly.
+Search can stop once $T_K$ exceeds the best cost already seen.
+\end{proof}
+
+The optimization keeps ceilings, the final partial block and the stability
+cap. For variable delays an alternative robust price uses
+$T+c\lfloor T/K\rfloor$, the largest charge for completed exchanges. The
+same proof applies with that price and the original worst-case $A,B$.
+If latency, gap or straggler rates depend on the topology, recompute these
+quantities per candidate before comparing costs.
+
+\page
+\section{A ring lower bound at the mean model}\label{sec:lower}
+Let $W$ on four cyclic vertices have self-weight $1-p$ and neighbor weights
+$p/2$ for $0<p\le1/4$. Then $s=(1,1,-1,-1)^\top$ satisfies
+$Ws=(1-p)s$, with remaining eigenvalues $1,1-p,1-2p$.
+Choose $h,z>0$, $b=h/2$, $L=h+b$, $R=2z/h$ and define
+\begin{equation}
+ f_i'(x)=hx+s_i[b\clip(x,-R,R)-z].\label{eq:clip}
+\end{equation}
+The functions are integrals of these gradients. Their average has derivative
+$hx$, and \eqref{eq:het} holds with $\zeta=2z$. The saturation ensures
+global bounded heterogeneity. On the trajectory the functions are genuine
+quadratics with unequal curvatures.
+
+\begin{theorem}[Sharp drift order]\label{th:lower}
+For $X_0=0$, $d=\tau$, no noise and $0<\eta LH\le p/2$,
+\[
+ \lim_{T\to\infty}R_T\ \ge\
+ \left(\frac{b\eta H z}{3p}\right)^2
+ =\frac{L^2\eta^2H^2\zeta^2}{324p^2}.
+\]
+\end{theorem}
+\begin{proof}
+Write $X=m\one+ys$. Within a block the two coordinates follow
+\[
+ v^+=Fv+e,\qquad v=(m,y)^\top,\quad
+ F=\begin{pmatrix}1-\eta h&-\eta b\\-\eta b&1-\eta h\end{pmatrix},
+ \quad e=(0,\eta z)^\top .
+\]
+At the end subtract $p y_{K-1}$ from the second coordinate, numbering
+phases from zero. First work with the unsaturated quadratic. In worker
+coordinates a block has linear part
+$\big[\operatorname{diag}(a_i^{\tau+1})+W-I\big]\operatorname{diag}(a_i^{K-1})$
+where $a_i=1-\eta(h+s_i b)$. The bracket is nonnegative since
+$a_i^{\tau+1}\ge1-\eta LH\ge p$. Each row sum of the product is at most
+$(1-\eta(h-b))^H$ by the row sums of the bracket. Thus blocks contract.
+For invariance of $[-R,R]^4$, local steps map the cube into itself since
+$(h-b)R=z$. From the snapshot the bracket acts on the cube with row sums
+$a_i^{\tau+1}$ and the forcing has magnitude at most
+$z(1-a_i^{\tau+1})/(h+s_i b)$. This also preserves the cube, proving
+validity of the quadratic and convergence to a cycle.
+
+The cone $m\le0,y\ge0$ is invariant since local steps preserve it and
+$y_{\rm next}\ge[(1-\eta h)^{\tau+1}-p]y_{K-1}\ge0$.
+Every phase of the limiting cycle therefore satisfies
+$y_j\ge[(1-\eta h)^H-p]y_{K-1}\ge y_{K-1}/2$ by going forward at
+most one cycle. Average the two recursions over that cycle, denoting means
+by $M_0,Y$. Then $hM_0=-bY$ and
+$z=(h-b^2/h)Y+p y_{K-1}/(\eta H)\le3pY/(\eta H)$.
+Jensen gives $R_\infty\ge h^2M_0^2=b^2Y^2$.
+\end{proof}
+
+\page
+\section{Exact residuals and the gain from tracking}
+The preceding bound concerns stationarity at the mean. It therefore cannot
+be explained solely by a large difference between replicas. Since
+$H/p\le A\le2H/p$, it matches the deterministic network term of
+\eqref{eq:rate} in powers of $H,p,\zeta$ for small steps. Delay enters both
+the staleness and the interval between exchanges. This construction cannot
+separate them or establish a lower bound for every possible protocol.
+
+\paragraph{Exact cycle.}
+With $S_j=\sum_{i=0}^{j-1}F^ie$, $P_s=\operatorname{diag}(0,p)$, the
+block fixed point and residual are
+\begin{align}
+ v_0&=(I-F^H+P_sF^{K-1})^{-1}(S_H-P_s S_{K-1}),\nonumber\\
+ \mathcal B&=\frac{h^2}H\sum_{j=0}^{H-1}
+       \big[(F^jv_0+S_j)_1\big]^2 . \label{eq:exact}
+\end{align}
+This follows by substituting the snapshot into the block recursion. The
+inverse exists by contraction. At $K=1,\tau=0$ the two balance equations
+give $\mathcal B=[b\eta z/(p+\eta(h-b^2/h))]^2$.
+
+\begin{prop}[Deterministic gradient tracking]\label{th:gt}
+On \eqref{eq:clip} use $Y_0=F(X_0)$, where here $F(X)$ denotes the
+stack of actual gradients. At each synchronous round set
+\[
+ X^+=WX-\alpha Y,\qquad Y^+=WY+F(X^+)-F(X).
+\]
+If $0<\alpha\le p^2/(8L)$ then all models converge geometrically to zero.
+Thus the exact reduction in limiting mean squared gradient relative to the
+delayed scheme is $\mathcal B$, proportional to $z^2$ at fixed parameters.
+\end{prop}
+\begin{proof}
+Double stochasticity gives $\bar Y=\overline{F(X)}$ by induction. Put
+$a=|\bar X|$, $d=\norm{PX}_r$, $e'=\norm{PY}_r$. Since
+$|\bar Y-h\bar X|\le Ld$, the next values are bounded componentwise by
+\[
+ (1-\alpha h)a+\alpha Ld,\quad
+ (1-p)d+\alpha e',\quad
+ (1-p)e'+L[d+\alpha(ha+Ld+e')] .
+\]
+For the third bound use $\norm{(W-I)X}_r\le d$ by positive semidefiniteness.
+This nonnegative linear map sends the weights $(2L/h,1,2L/p)$ strictly
+below themselves. The first decreases by $\alpha L$, the second is at most
+$1-p+p/4$, and the third increment over $(1-p)2L/p$ is at most
+$L(1+3p^2/8+p/4)<2L$. Dividing by the weights gives a strict contraction
+of the weighted maximum norm. Finally \eqref{eq:exact} is quadratic in $z$
+because every $S_j$ is linear in $z$.
+\end{proof}
+
+Tracking exchanges an additional state and uses fresh gradients. This is
+a bias comparison, with no claim of equal time, noise or delay tolerance.
+
+\page
+\section{From initialization to a choice of period}
+\paragraph{An exact training optimum in two instances.}
+Use \eqref{eq:clip} with $R=2$ fixed, $h=1$, $b=1/2$, $z=0$ or $1$,
+$p=1/2$, $\tau=0$, $c=1$, $x_0=\pm7/20$ equiprobably,
+$0\le\eta\le2/5$, and $\varepsilon=1/20$. Both instances admit $\zeta=2$.
+The cube stays invariant. A local linear row has absolute sum at most
+$1-\eta/2$. At a gossip step the sum is
+$|1/2-\eta(1+s_i/2)|+1/2\le1-\eta/2$ throughout the interval.
+Adding at most $\eta$ of forcing proves the claim.
+
+For each $T,K$ form $P_{TK}(\eta)=\sum_{t<T}\E m_t^2-T/20$ by the
+two-coordinate recurrence of Theorem~\ref{th:lower}, subtracting $y_t/2$
+at every $K$th update. This is a rational polynomial positive at zero.
+Continuity makes feasibility equivalent to a root in $[0,2/5]$.
+Exact rational root counts in the companion code exhaust $T\le10$,
+$K\le11$ and cost at most ten. Larger $T$ costs more and $K>10$
+duplicates a no-exchange run on these horizons. The minima are cost four
+at $T=4,K\ge5$ for $z=0$ and cost ten only at $T=7,K=2$ for $z=1$.
+Thus even the actual optimizers of two small problems disagree at equal price.
+
+\begin{center}
+\includegraphics[width=.96\linewidth]{../figures/design.pdf}
+\parbox{.95\linewidth}{\small\textbf{Figure 1.} Left, integer certificate costs
+with minimizing periods marked. Right, exact cycle errors from \eqref{eq:exact}
+at $h=z=1$, $\eta=0.0005$. Overlap occurs at equal effective intervals.
+The dashed line is the analytic lower bound.}
+\end{center}
+
+\noindent For the certificate calculation take $N=16$, $L=1$, $\Delta=0.8$,
+$\sigma=0.5$, $\zeta=0.01$, $p=0.4$, $\tau=2$, $\varepsilon=0.01$.
+\begin{center}
+\begin{tabular}{rrrrrr}
+\toprule
+Communication price $c$ & 0 & 2 & 8 & 32 & 128\\
+\midrule
+Optimal $K$ & 1 & 1 & 7 & 24 & 41\\
+Step $\eta_K$ & .02013 & .02013 & .01258 & .00725 & .00457\\
+Compute ticks &12112&12112&19266&33276&45946\\
+Total cost &12112&20186&36386&74204&182650\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\page
+\section{Logistic training and a delayed instability}
+Consider a scalar logit with local positive-label probability $0.5+0.32s_i$,
+the four-cycle signs of Section~\ref{sec:lower} and regularized gradient
+\[
+ g_i(x)=g(x)+s_i[0.33\clip(x,-2,2)-0.32],\qquad
+ g(x)=0.45x+0.50\sin x+(1+e^{-x})^{-1}-0.5 .
+\]
+The common penalty is $0.225x^2+0.50(1-\cos x)$ and the additional
+worker penalty integrates the clipped term. The global objective is
+non-convex since $g'(\pi)<0$. Its minimum is at zero since $g$ is odd
+and positive on $x>0$ (use $0.45\pi>0.50$ beyond $\pi$).
+We may take $L=1.53$, $\zeta=0.98$. Draw $x_0=\pm0.35$ with equal
+probabilities and add independent symmetric noise $\pm0.25$ per gradient.
+Thus $\Delta=1.53(0.35)^2/2$ is a valid bound by smoothness.
+
+\paragraph{Predicting the crossover.}
+Use $p=0.1$, $K=4$, $d=2$, $\eta=0.8/\sqrt T$. Pair each run with
+centralized SGD using the same average noise. For a prediction replace
+$g(x)$ by $1.2x$ and remove clipping. Projecting onto $\one,s$ gives
+the two-coordinate update on page 7 with $h=1.2$, $b=0.33$, $z=0.32$.
+This projection closes because multiplication by $s_i$ swaps the two
+projections. The projected noise covariance is $0.25^2 I/4$ by
+orthogonality. Propagate mean and covariance by $v\mapsto Fv+e$ and
+$V\mapsto FVF^\top+\eta^2(0.25)^2 I/4$. At the snapshot save $V_q$ and
+initialize cross covariance $U=V_q$. Each local step replaces $U$ by $FU$.
+Subtract $P_s v_q$ from the delivery mean and add
+$P_sV_qP_s-UP_s-P_sU^\top$ to its covariance by expanding the square.
+Initialize with zero mean and covariance $\operatorname{diag}(0.35^2,0)$.
+The predicted score averages $1.2^2(V_{11}+v_1^2)$. Centralized prediction
+uses just the scalar multiplier $1-1.2\eta$ and the same mean noise variance.
+
+\begin{center}
+\includegraphics[width=.98\linewidth]{../figures/logistic.pdf}
+\parbox{.96\linewidth}{\small\textbf{Figure 2.} Left, ratio of mean
+stationarity scores from 128 paired runs at each horizon. Bars use twice
+the paired delta-method standard error. Right, response to a single
+perturbation in a separate tail stability test.}
+\end{center}
+
+\page
+\section{Reading the transition and the boundary}
+\paragraph{Two thresholds.}
+At $T=4096$ the measured network-to-central ratio is $2.198$ (standard
+error $0.019$). On the doubling grid the affine predictor first returns
+below two after its peak at $T=16384$. The nonlinear run there gives
+$2.035\pm0.011$ (one standard error) and returns below two at $32768$,
+with $1.866\pm0.009$. At $65536$ it is $1.689\pm0.007$. The predictor
+misses by one grid interval. The sufficient threshold \eqref{eq:lin}
+is $8{,}375{,}583{,}166$ ticks. It compares theoretical bounds, whereas
+the plotted denominator is an observed centralized error. The experiment
+neither reaches that threshold nor establishes a universal transition.
+
+\paragraph{Fixed total work.}
+For $NT=65536$ use $\eta=0.4\sqrt{N/T}$, 64 trials, and the same
+$K,d$ with a ring of self-weight $0.9$ and neighbor weights $0.05$.
+Repeat the sign pattern or set it to zero. The one-worker baseline uses
+the pooled gradient. Entries are $10^3R_T$ with one standard error.
+\begin{center}
+\begin{tabular}{rrrr}
+\toprule
+Workers & Ticks & Identical objectives & Heterogeneous objectives\\
+\midrule
+1 &65536& $0.773\pm0.004$ & pooled baseline\\
+4 &16384& $0.781\pm0.003$ & $1.562\pm0.011$\\
+16&4096 & $0.784\pm0.003$ & $4.332\pm0.022$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The homogeneous scores stay within two percent of the pooled baseline.
+Heterogeneity breaks that scaling at this budget. The full ring gap also
+changes with size. These simulated ticks exclude physical network time.
+
+\paragraph{A separate divergence test.}
+Set $K=2,d=2$, $W$ the standard lazy four-cycle. Use full gradients and
+add a single random signed $1000$ to worker zero after block one. This
+deliberately large stress test excites the alternating mode. Write
+$g_i(x)=0.45x+r_i(x)$ with $|r_i|\le1.98$. The linear tail has
+$\ell=0$ and threshold $(1+r_2)/0.45=3.832204$, where
+$r_2(1+r_2^3)=1$. Below it, the linear block contracts and bounded forcing
+keeps the state bounded by the geometric series.
+
+For $r=0.45\eta-1>0$ the alternating projection
+$w=(1,-1,1,-1)X/4$ has block gain $G=r(1+r^3)$. Its additive disturbance
+is at most $U=1.98\eta(2+r+r^2+r^3)$, the four local contributions
+and one snapshot correction. Thus $|w^+|\ge G|w|-U$. At $1.05$ times
+the threshold, $G=1.24271$ and $|w_1|=250>U/(G-1)=131.33$,
+forcing geometric escape by subtraction of that barrier. At block 60
+the absolute projection is $1.03\times10^8$, versus $34.66$ at $0.95$
+times the threshold. Boundedness alone does not imply successful training.
+
+\page
+\section{A neural swarm with intermittent workers}
+We generated 32 points around each corner $(\pm1,\pm1)$ with independent
+Gaussian coordinate noise of standard deviation $0.30$. Equal-sign
+corners carry label one. A two-input, eight-hidden-unit tanh network with
+biases and a logistic output starts from one shared draw of independent
+$\mathcal N(0,0.42^2)$ weights and biases. No pretrained parameters or
+external data enter any run. The gradient implementation passes a centered
+directional finite-difference check at initialization to $10^{-8}$.
+
+Each of 16 workers samples a class with positive probability
+$(1+\kappa s_i)/2$, then a uniform example in that class, with eight
+consecutive signs of each type. Mini-batches have size 12. At the common
+start, the exact empirical gradient dispersion is $0$ for $\kappa=0$ and
+$0.44665$ for $\kappa=0.9$. This is a pointwise diagnostic.
+Each worker activates independently with probability $0.8$, scaling its
+gradient by $1/0.8$. We use $\eta=0.075$, $K\in\{1,8\}$,
+$\tau\in\{0,4\}$ and $d_b=(3b+\mathrm{seed})\bmod(\tau+1)$ for seeds
+17, 18 and 19. This yields 72 training runs of 512 ticks.
+
+The lazy ring, lazy $4\times4$ torus and a rotating pool of four random
+degree-four graphs have minimum gaps $0.03806$, $0.25$, and $0.16510$.
+For each random graph combine the ring and a random relabeling with no
+shared edges, retaining gaps above $0.15$. These are finite graphs selected
+for expansion. The pool gives no asymptotic guarantee for a graph family.
+
+\begin{center}
+\includegraphics[width=.98\linewidth]{../figures/swarm.pdf}
+\parbox{.96\linewidth}{\small\textbf{Figure 3.} Pooled loss at the mean
+model and disagreement for $K=8,\tau=4,\kappa=0.9$. Lines average three
+seeds and shading spans their range.}
+\end{center}
+
+\noindent Initial pooled cross entropy was $0.7291$. Under Figure 3's
+settings, final mean losses were $0.5816$ on the ring, $0.4523$ on the
+torus and $0.3569$ with rotating graphs. Their respective disagreements were
+$1.1775$, $0.2452$ and $0.1666$. With $K=1,\tau=0$ at the same skew,
+losses were $0.2768$, $0.1275$ and $0.1168$. These are training metrics.
+No global smoothness or uniform variance estimate was established for this
+unconstrained network, so these runs illustrate protocol behavior only.
+
+\page
+\section{A practical prescription and its limits}
+Copy a common random seed and model to all workers. Measure exposed exchange
+time separately from overlapping work. Record the maximum extra ticks
+$\tau$, the worst observed gap, and per-worker participation probabilities.
+Estimate gradient dispersion across workers at common checkpoints and
+noise within workers. Inflate noise for missed updates as on page 2.
+Empirical estimates give a pilot schedule. A formal guarantee requires
+valid bounds over the run, including a lower objective bound for $\Delta$.
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{.26\linewidth}p{.27\linewidth}p{.37\linewidth}@{}}
+\toprule
+Setting & Graph and period & Constant step\\
+\midrule
+Two neighbors only & Lazy ring, $K=1$ &
+$\min\{u,s_*/\sqrt T\}$ for noisy gradients\\[4pt]
+Square mesh & Lazy torus, $K=1$ initially &
+$\min\{u,\sqrt{2\Delta/(CT)}\}$ if $C>0$\\[4pt]
+Flexible sparse links & \raggedright Least predicted $V_{K^*}$ among candidate graphs,
+$K^*$ from \eqref{eq:limit} & $\eta_{K^*}$ from Theorem~\ref{th:budget},
+including the deterministic case\\[4pt]
+Persistent large skew & Best gap, $K=1$ &
+$\eta_1$ for target $\varepsilon$. Test tracking separately.\\
+\bottomrule
+\end{tabular}
+\end{center}
+For the lazy ring use $p=\sin^2(\pi/N)$. For a lazy $m\times m$ torus use
+$p=\sin^2(\pi/m)/2$. Indeed complex Fourier waves on the ring have
+eigenvalues $(1+\cos(2\pi j/N))/2$ by direct substitution. Tensor products
+on the torus average the two one-dimensional eigenvalues. At fixed price,
+increasing $p$ only improves the certificate. Different routing costs can
+reverse this ranking.
+
+\paragraph{Relation to previous work.}
+Lian et al.~\cite{lian} analyze decentralized parallel SGD and linear
+speedup. Koloskova et al.~\cite{kol} already treat changing topology,
+local steps and heterogeneous objectives in a broader framework. Our
+per-exchange connectivity is stronger than a window condition. The focus
+here is the split between pre-snapshot and in-flight increments in
+\eqref{eq:update}. Assran et al.~\cite{assran} use push-sum for directed
+communication and allow delays. Our conservation argument relies instead
+on a balanced commit. Pu and Nedi\'c~\cite{pu} analyze stochastic tracking
+for strongly convex objectives. Proposition~\ref{th:gt} is a deterministic
+specialized comparison. Yuan et al.~\cite{yuan} study heterogeneity removal
+and speedup transients for exact diffusion. We make no priority claim for
+network-dependent transients or tracking.
+
+\page
+\section{Verification record and open questions}
+The numerical companion regenerates all data and vector figures. The
+following checks address different links in the argument.
+\begin{itemize}
+\item Symbolic expansion checks the snapshot multiplier. Numerical tests
+evaluate the spectral radius on both sides of 60 boundaries, using
+$K\in\{1,2,4,9\}$, $d\in\{0,1,2,4,7\}$ and
+$\ell\in\{0,0.3,0.8\}$. These are spectral endpoint tests.
+\item The derivative of the time objective vanishes symbolically at the
+uncapped optimizer. Bounded scalar optimization checks the achieved
+objective and a wider integer search checks all five selected periods.
+The separate root-count computation on page 9 uses exact rational
+coefficients.
+\item For twelve ring settings, direct updates for 40,000 ticks agree with
+the appropriate limiting cycle phase within $2\times10^{-10}$ in maximum
+absolute worker error. At $p=0.1$, $K=4$, $\tau=2$ the predicted mean
+squared gradient is $2.11707\times10^{-4}$ and the lower bound is
+$2.5\times10^{-5}$. Tracking at $p=0.1$, $\alpha=0.0005$ gives
+$\norm X_F<10^{-10}$ after 50,000 synchronous rounds.
+\end{itemize}
+
+Several questions remain open for this analysis. With overlapping exchanges
+a single old gradient can enter multiple corrections. The product expansion
+on page 3 then changes. Adaptive selection based on recent gradient noise
+also destroys the deterministic-coefficient orthogonality argument.
+The lower bound concerns persistent deterministic skew and does not certify
+optimal stochastic constants. The logistic predictor neglects curvature
+away from zero, and the small network experiments omit stragglers with
+heavy-tailed delays. None of these experiments measures hardware speedup.
+
+\begin{thebibliography}{9}
+\small
+\bibitem{lian} X. Lian, C. Zhang, H. Zhang, C.-J. Hsieh, W. Zhang and J. Liu.
+\href{https://arxiv.org/abs/1705.09056}{Can decentralized algorithms outperform
+centralized algorithms? A case study for decentralized parallel stochastic
+gradient descent.} NeurIPS, 2017.
+\bibitem{kol} A. Koloskova, N. Loizou, S. Boreiri, M. Jaggi and S. Stich.
+\href{https://proceedings.mlr.press/v119/koloskova20a.html}{A unified theory of
+decentralized SGD with changing topology and local updates.}
+ICML, PMLR 119, 5381--5393, 2020.
+\bibitem{assran} M. Assran, N. Loizou, N. Ballas and M. Rabbat.
+\href{https://proceedings.mlr.press/v97/assran19a.html}{Stochastic gradient
+push for distributed deep learning.} ICML, PMLR 97, 344--353, 2019.
+\bibitem{pu} S. Pu and A. Nedi\'c.
+\href{https://arxiv.org/abs/1805.11454}{Distributed stochastic gradient
+tracking methods.} Mathematical Programming, 187, 409--457, 2021.
+\bibitem{yuan} K. Yuan, S. A. Alghunaim and X. Huang.
+\href{https://www.jmlr.org/papers/v24/22-0283.html}{Removing data heterogeneity
+influence enhances network topology dependence of decentralized SGD.}
+Journal of Machine Learning Research, 24, 1--53, 2023.
+\end{thebibliography}
+\end{document}
